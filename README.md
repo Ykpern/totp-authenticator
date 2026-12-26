@@ -1,128 +1,168 @@
 # TOTP Authenticator
 
-Implement time-based one-time password generation and verification using HMAC.
+[![Tests](https://github.com/Ykpern/totp-authenticator/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/totp-authenticator/actions/workflows/tests.yml)
 
-## Overview
+Time-based one-time passwords illustrate that a short-lived code needs both a time policy and a replay policy. This repository studies those two mechanisms with local test inputs.
 
-- Base32 secret decoding
-- Time-step calculation
-- Constant-time verification with tolerance
+## How it works
 
-## Architecture
+The OTP engine derives time-step-based codes and checks a permitted time window. The scenario reports known synthetic verification cases. The clock-policy module models accepted time-step counters per demonstration account to distinguish expired, invalid and previously consumed steps; it is separate from a production authentication store.
 
-The counter is derived from epoch seconds. HMAC-SHA1 and dynamic truncation produce a numeric code compatible with the standard TOTP algorithm.
+```mermaid
+flowchart TD
+    A["Issued and checked times"]
+    B["Generate and verify time codes"]
+    C["Model replay and clock policy"]
+    D["Verification outcomes"]
+    A --> B
+    A --> C
+    B --> D
+    C --> D
+    D --> E["CLI or local HTTP response"]
+```
 
-The project is an independent, locally runnable engineering prototype. Its core logic is deliberately separated from the command-line demonstration to make it reusable from other Python code.
+The two branches use the same input. `clock_policy.py` contributes its own findings to the report assembled by `otp_validation.py`, so the results can be inspected side by side.
 
 ## Getting started
 
-Requires Python 3.10+; uses the Python standard library unless otherwise noted. From the repository root:
+**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
 
 ```sh
-python otp_engine.py
+git clone https://github.com/Ykpern/totp-authenticator.git
+cd totp-authenticator
 ```
 
-## Project layout
-
-| File | Responsibility |
-|---|---|
-| `otp_engine.py` | Implementation and runnable demonstration |
-| `test_otp_engine.py` | Deterministic behavior and edge-case checks |
-| `README.md` | Documentation and usage |
-| `.github/workflows/tests.yml` | Automated validation |
-
-## Tests
-
-```sh
-python test_otp_engine.py
-```
-
-The tests check expected behavior against known inputs and do not require access to external services.
-
-## Engineering considerations
-
-Educational implementation. Enrollment, secure secret storage, throttling and recovery are out of scope.
-
-## Extensions
-
-Potential next steps include larger datasets, stronger validation, observability and integration tests appropriate for a production deployment.
-
-## Advanced workflow
-
-Exercise TOTP verification across allowed time windows and rejection cases using a documented demonstration secret; report only match results.
-
-The advanced workflow loads a structured scenario, executes the domain-specific pipeline, and returns a reproducible JSON report. It can be run independently of the original demonstration.
+Run the complete example without starting a server:
 
 ```sh
 python report_cli.py --input examples/scenario.json --output report.json
-python test_otp_validation.py
 ```
 
-### Extended structure
-
-| File | Responsibility |
-|---|---|
-| `otp_validation.py` | Domain-specific workflow and report logic |
-| `report_cli.py` | JSON scenario validation, CLI and atomic report writing |
-| `examples/scenario.json` | Reproducible input fixture |
-| `test_otp_validation.py` | Functional behavior, direct execution, CLI integration and malformed input tests |
-
-The scenario data is illustrative and can be changed locally. The original and extended test suites run independently in continuous integration.
-
-## Interactive development workbench
-
-Launch the local HTTP service to edit the scenario and view live execution results in a web interface.
-
-    python server.py --port 8000
-
-Open http://127.0.0.1:8000. The interface loads the sample scenario, validates JSON and invokes the domain-specific workflow through the local API. Results can be exported as JSON. The service binds to loopback and is intended for local development.
-
-### Local API
-
-| Method | Endpoint | Response |
-|---|---|---|
-| GET | /api/info | Project metadata |
-| GET | /api/scenario | Example input |
-| POST | /api/run | Workflow execution report |
-
-Integration verification: python test_server.py. The test starts an isolated local HTTP server, loads the frontend and scenario, submits a real workflow request, and checks invalid request handling.
-
-## Modular architecture and engineering analysis
-
-**One-time-code replay prevention policy and clock-window accounting.** The domain-specific `clock_policy.py` module operates on the scenario data independently of the original implementation. Its result is included under `engineering_analysis` in every CLI and HTTP report. The analysis is local and uses the synthetic demonstration inputs in `examples/scenario.json`.
-
-| Module | Responsibility |
-|---|---|
-| `otp_engine.py` | Core domain algorithms and models |
-| `otp_validation.py` | Scenario orchestration and combined report |
-| `clock_policy.py` | One-time-code replay prevention policy and clock-window accounting |
-| `report_cli.py` | Offline command-line execution |
-| `server.py` | Local HTTP API and web workbench |
-| `client.py` | HTTP client with structured errors and report output |
-| `test_otp_engine.py`, `test_otp_validation.py` | Core and scenario checks |
-| `test_clock_policy.py` | New analysis, report integration and input immutability |
-| `test_server.py`, `test_client.py` | Real local HTTP integration tests |
-
-Run the complete scenario offline:
+For the interactive workbench, start the local service:
 
 ```sh
-python report_cli.py --input examples/scenario.json
+python server.py --port 8000
 ```
 
-Alternatively, start `python server.py --port 8000` in one terminal and run the client in another:
+Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
+
+## Input and sample results
+
+`cases` carries issued/check times and a demonstration invalid flag. No live authentication accounts are needed.
+
+| Field | Shape in the fixture |
+| --- | --- |
+| `cases` | array (4 items; object) |
+
+The shipped input in `examples/scenario.json` is reproduced below.
+
+```json
+{
+  "cases": [
+    {
+      "issued": 60,
+      "checked": 60
+    },
+    {
+      "issued": 60,
+      "checked": 90
+    },
+    {
+      "issued": 60,
+      "checked": 180
+    },
+    {
+      "issued": 60,
+      "checked": 60,
+      "invalid": true
+    }
+  ]
+}
+```
+
+### What to look for in the report
+
+The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
+
+| Result field | Meaning | Sample result |
+| --- | --- | --- |
+| `accepted` | Core code verification accept count | `2` |
+| `engineering_analysis.accepted` | Accepted synthetic time steps with replay protection | `1` |
+| `engineering_analysis.checks` | Clock deltas and lifecycle outcomes | 4 items; first: `{"status": "accepted", "clock_delta_seconds": 0}` |
+
+The `engineering_analysis` section comes from `clock_policy.py`. It uses the assumptions described in the implementation notes above.
+
+### Experiment
+
+Change synthetic check times and repeat an accepted step to observe the two models' different policies.
+
+## Repository map
+
+| File or directory | Responsibility |
+| --- | --- |
+| [`otp_engine.py`](otp_engine.py) | Generate and verify time codes. |
+| [`otp_validation.py`](otp_validation.py) | Parse the current scenario and assemble the primary and independent reports. |
+| [`clock_policy.py`](clock_policy.py) | Model replay and clock policy. |
+| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
+| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
+| `server.py` | Loopback HTTP API and static workbench assets. |
+| `client.py` | Local HTTP client with JSON responses and structured errors. |
+| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
+| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
+| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
+| `.github/workflows/tests.yml` | CI commands for the repository. |
+
+## Local API and batch execution
+
+The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
 
 ```sh
 python client.py --port 8000 --input examples/scenario.json --output report.json
 ```
 
-Run all tests with `python -m unittest discover` and the individual scripts listed in CI (the original assertion-based checks also run as standalone scripts).
+| Method | Endpoint | Behavior |
+| --- | --- | --- |
+| `GET` | `/api/info` | Project title and request-size metadata. |
+| `GET` | `/api/scenario` | Complete sample scenario. |
+| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
+| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
 
-## Concurrent scenario batches
+Example of an equivalent request in PowerShell (with the server running):
 
-`batch_runner.py` executes a bounded batch of up to 16 scenarios with up to four workers. Results retain input order, each successful scenario has a canonical SHA-256 input fingerprint, and an invalid entry does not abort unrelated entries. Example:
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+Run several scenarios locally without HTTP:
 
 ```sh
 python batch_runner.py examples/batch.json --workers 2
 ```
 
-The local HTTP API also accepts `POST /api/batch` with `{"items": [...], "workers": 2}`. Each item has an `id` and a `scenario` object. The client exposes `ScenarioClient.batch(items, workers)`; `test_batch_runner.py` verifies both local execution and live HTTP transport. Inputs and reports are not persisted unless an output is explicitly requested.
+Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
+
+## Tests
+
+The scenario and `clock_policy.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
+
+A regression check from [`test_clock_policy.py`](test_clock_policy.py) pins the following sample expectations (excerpt):
+
+```python
+self.assertEqual(report['accepted'], 1)
+self.assertEqual(report['checks'][1]['status'], 'replay')
+```
+
+Run the same standalone test scripts configured in GitHub Actions:
+
+```sh
+python test_otp_engine.py
+python test_otp_validation.py
+python test_server.py
+python test_clock_policy.py
+python test_client.py
+python test_batch_runner.py
+```
+
+## Scope and trade-offs
+
+No enrollment, secure secret provisioning or durable replay protection is provided. Do not place real OTP secrets in source control.
