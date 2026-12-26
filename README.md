@@ -8,20 +8,30 @@ Time-based one-time passwords illustrate that a short-lived code needs both a ti
 
 The OTP engine derives time-step-based codes and checks a permitted time window. The scenario reports known synthetic verification cases. The clock-policy module models accepted time-step counters per demonstration account to distinguish expired, invalid and previously consumed steps; it is separate from a production authentication store.
 
+### Replay-policy decisions
+
+The chart follows the synthetic replay-policy guard, not a deployment authentication flow. The core TOTP check is a separate verification experiment.
+
 ```mermaid
 flowchart TD
-    A["Issued and checked times"]
-    B["Generate and verify time codes"]
-    C["Model replay and clock policy"]
-    D["Verification outcomes"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    START["Initialize replay guard"] --> A
+    A["Synthetic issued/check timestamps"] --> B["Map timestamps to time-step counters"]
+    B --> C{"Validation flag accepted?"}
+    C -->|No| D["Invalid"]
+    C -->|Yes| E{"Outside permitted clock window?"}
+    E -->|Yes| F["Expired"]
+    E -->|No| G{"Issued step already consumed?"}
+    G -->|Yes| H["Replay"]
+    G -->|No| I["Mark time step consumed"]
+    I --> J["Accepted"]
+    D --> K["Store status and clock difference"]
+    F --> K
+    H --> K
+    J --> K
+    K --> L{"More synthetic cases?"}
+    L -->|Yes| A
+    L -->|No| M["Replay-policy totals"]
 ```
-
-The two branches use the same input. `clock_policy.py` contributes its own findings to the report assembled by `otp_validation.py`, so the results can be inspected side by side.
 
 ## Getting started
 
