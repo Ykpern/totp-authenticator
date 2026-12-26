@@ -1,0 +1,21 @@
+{
+  "cases": [
+    {
+      "issued": 60,
+      "checked": 60
+    },
+    {
+      "issued": 60,
+      "checked": 90
+    },
+    {
+      "issued": 60,
+      "checked": 180
+    },
+    {
+      "issued": 60,
+      "checked": 60,
+      "invalid": true
+    }
+  ]
+}
